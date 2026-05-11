@@ -1,0 +1,47 @@
+1. CNV Encoder (cnv_encoder.py)
+Input: Copy Number Variation vectors (126 dimensions)
+Architecture: Simple linear autoencoder
+Encoder: 126 → 64 (single layer)
+Decoder: 64 → 126 (single layer)
+Output: 64-dimensional encoded vectors
+Training: 25 epochs, MSELoss
+Data Source: Unique cell lines (COSMIC_ID) from main dataset
+2. Drug Encoder (drug_encoder.py)
+Input: Drug fingerprints (1024 dimensions)
+Architecture: Stacked autoencoder with ReLU activations
+Encoder: 1024 → 512 (ReLU) → 256
+Decoder: 256 → 512 (ReLU) → 1024 (Sigmoid)
+Output: 256-dimensional encoded vectors
+Training: 30 epochs, BCELoss (binary)
+Data Source: Pre-computed drug fingerprints dictionary
+3. Expression Encoder (expression_encoder.py)
+Input: Gene expression vectors (17,737 dimensions)
+Architecture: Deep stacked autoencoder
+Encoder: 17,737 → 4,096 (ReLU) → 1,024 (ReLU) → 512
+Decoder: 512 → 1,024 (ReLU) → 4,096 (ReLU) → 17,737
+Output: 512-dimensional encoded vectors
+Training: 12 epochs, MSELoss
+Data Source: Unique cell lines from main dataset
+4. Methylation Encoder (methylation_encoder.py)
+Input: DNA methylation vectors (dynamic input size)
+Architecture: Deep stacked autoencoder (same structure as expression)
+Encoder: input_dim → 4,096 (ReLU) → 1,024 (ReLU) → 512
+Decoder: 512 → 1,024 (ReLU) → 4,096 (ReLU) → input_dim
+Output: 512-dimensional encoded vectors
+Training: 15 epochs, MSELoss
+Data Source: Unique cell lines from main dataset
+5. Mutation Encoder (mutation_encoder.py)
+Input: Mutation vectors (763 dimensions - driver genes only)
+Architecture: Stacked autoencoder with intermediate compression
+Encoder: 763 → 512 (ReLU) → 256 (ReLU) → 512
+Decoder: 512 → 256 (ReLU) → 512 (ReLU) → 763 (Sigmoid)
+Output: 512-dimensional encoded vectors
+Training: 20 epochs, BCELoss (binary)
+Data Source: Filtered driver gene mutation data
+Key Differences:
+Encoder	Input Dim	Encoded Dim	Loss Type	Epochs
+CNV	126	64	MSE	25
+Drug	1,024	256	BCE	30
+Expression	17,737	512	MSE	12
+Methylation	Variable	512	MSE	15
+Mutation	763	512	BCE	20

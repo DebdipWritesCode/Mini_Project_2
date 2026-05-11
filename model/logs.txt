@@ -1,0 +1,318 @@
+# Summary of the Implemented Attention-Based Drug Response Prediction Models
+
+We implemented and compared two deep learning architectures for predicting drug response (`LN_IC50`) using multimodal biological data and drug embeddings.
+
+The dataset consisted of 134,888 samples with 1,856 input features derived from multiple omics modalities and drug molecular representations.
+
+---
+
+# 1. What We Have Used
+
+## Dataset Structure
+
+The input data contained the following modalities:
+
+| Feature Type          | Dimension |
+| --------------------- | --------- |
+| Mutation Embedding    | 512       |
+| Expression Embedding  | 512       |
+| Methylation Embedding | 512       |
+| CNV Embedding         | 64        |
+| Drug Embedding        | 256       |
+
+Total input features: **1856**
+
+Target variable:
+
+* `LN_IC50` (drug response value)
+
+---
+
+# Preprocessing
+
+The following preprocessing steps were applied:
+
+* Removed identifier columns:
+
+  * `COSMIC_ID`
+  * `DRUG_ID`
+* Standard normalization (`StandardScaler`) was applied separately to each modality.
+* Dataset split:
+
+  * 80% training
+  * 20% testing
+
+---
+
+# Common Architecture Used in Both Models
+
+Both models shared the following core architecture:
+
+## 1. Modality Projection Layers
+
+Each modality was projected into a common latent embedding space of dimension `256`.
+
+| Modality    | Original Size | Projected Size |
+| ----------- | ------------- | -------------- |
+| Mutation    | 512           | 256            |
+| Expression  | 512           | 256            |
+| Methylation | 512           | 256            |
+| CNV         | 64            | 256            |
+| Drug        | 256           | 256            |
+
+---
+
+## 2. Feature Dropout
+
+Feature-level dropout (`Dropout = 0.1`) was applied to improve generalization and reduce overfitting.
+
+---
+
+## 3. Modality Dropout
+
+Random modality masking was applied during training:
+
+* Certain modality tokens were randomly suppressed.
+* This improved robustness against missing or noisy biological signals.
+
+---
+
+## 4. CLS Token
+
+A learnable CLS token was appended to the token sequence:
+
+* Used as the global representation of the sample.
+* Final prediction was generated from this token.
+
+---
+
+## 5. Transformer Encoder
+
+A Transformer encoder was used with:
+
+| Parameter        | Value |
+| ---------------- | ----- |
+| d_model          | 256   |
+| Attention Heads  | 8     |
+| Feedforward Size | 512   |
+| Encoder Layers   | 2     |
+| Dropout          | 0.1   |
+
+The encoder learned interactions between modality embeddings.
+
+---
+
+## 6. Regression Head
+
+Final prediction head:
+
+* Linear(256 → 128)
+* ReLU
+* Dropout(0.2)
+* Linear(128 → 1)
+
+Output:
+
+* Predicted `LN_IC50`
+
+---
+
+## 7. Loss Function
+
+We used:
+
+```python
+HuberLoss(delta=1.0)
+```
+
+Reason:
+
+* More robust to outliers than MSE
+* Better suited for noisy biological regression tasks
+
+---
+
+## 8. Ensemble Learning
+
+Three independent models were trained using different random seeds:
+
+```python
+seeds = [42, 123, 999]
+```
+
+Final prediction:
+
+* Average of predictions from all three models.
+
+This reduced variance and improved stability.
+
+---
+
+# 2. Architectures Used
+
+---
+
+# A. Self-Attention Model
+
+Notebook: `Mini_Project.ipynb`
+
+In this architecture:
+
+* All modality embeddings including the drug embedding were treated equally as tokens.
+* Self-attention was applied jointly across:
+
+  * Mutation
+  * Expression
+  * Methylation
+  * CNV
+  * Drug
+
+Architecture flow:
+
+```text
+Input Modalities
+      ↓
+Projection Layers
+      ↓
+Token Stacking
+      ↓
+Transformer Self-Attention
+      ↓
+CLS Token Representation
+      ↓
+Regression Head
+      ↓
+LN_IC50 Prediction
+```
+
+Key property:
+
+* The model learned general relationships between modalities.
+* Drug embedding did not receive any special interaction mechanism.
+
+---
+
+# B. Cross-Attention Model
+
+Notebook: `Mini_Project_Cross_Ensemble.ipynb`
+
+This architecture introduced explicit drug–omics interaction modeling.
+
+Architecture flow:
+
+```text
+Omics Embeddings
+      ↓
+Self-Attention Encoder
+      ↓
+Encoded Omics Representation
+
+Drug Embedding
+      ↓
+Cross-Attention Query
+
+Drug queries Omics
+      ↓
+Cross-Attended Representation
+      ↓
+Regression Head
+      ↓
+LN_IC50 Prediction
+```
+
+Cross-attention mechanism:
+
+* Query (Q) → Drug embedding
+* Key (K) → Omics embeddings
+* Value (V) → Omics embeddings
+
+This allowed the model to learn:
+
+> “Which biological features are important for a particular drug?”
+
+This architecture explicitly modeled conditional drug–cell interactions.
+
+---
+
+# 3. Results Obtained
+
+---
+
+# A. Self-Attention Ensemble Results
+
+Results file: `ensemble_results_self.json` 
+
+Final Ensemble Metrics:
+
+| Metric        | Value      |
+| ------------- | ---------- |
+| Ensemble R²   | **0.5036** |
+| Ensemble RMSE | **1.8519** |
+
+Observations:
+
+* The model learned meaningful biological patterns.
+* Performance was moderate.
+* Drug information was not modeled explicitly enough.
+* Higher prediction error compared to cross-attention.
+
+---
+
+# B. Cross-Attention Ensemble Results
+
+Results file: `ensemble_results.json` 
+
+Final Ensemble Metrics:
+
+| Metric        | Value      |
+| ------------- | ---------- |
+| Ensemble R²   | **0.6287** |
+| Ensemble RMSE | **1.6017** |
+
+Observations:
+
+* Significant improvement over self-attention.
+* Better modeling of drug-specific biological interactions.
+* Lower prediction error.
+* Higher explained variance.
+
+---
+
+# 4. Comparative Analysis
+
+| Metric        | Self-Attention | Cross-Attention |
+| ------------- | -------------- | --------------- |
+| Ensemble R²   | 0.5036         | **0.6287**      |
+| Ensemble RMSE | 1.8519         | **1.6017**      |
+
+---
+
+# Key Finding
+
+The experiment demonstrated that:
+
+> Drug response prediction is highly interaction-dependent.
+
+The self-attention model learned general multimodal correlations, whereas the cross-attention model successfully captured conditional relationships between drugs and biological profiles.
+
+This resulted in substantially better predictive performance.
+
+---
+
+# Final Conclusion
+
+The Cross-Attention ensemble architecture produced the best results.
+
+Main reasons:
+
+* Explicit drug–omics interaction modeling
+* Better conditional learning
+* Improved representation capability
+* Ensemble-based variance reduction
+
+The final cross-attention ensemble achieved:
+
+* **R² = 0.6287**
+* **RMSE = 1.6017**
+
+which represents a strong predictive performance for multimodal drug response prediction.

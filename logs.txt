@@ -1,0 +1,81 @@
+ python .\final_construction.py
+
+=====================================================
+ FINAL DATASET CONSTRUCTION PIPELINE
+=====================================================
+
+[1] Loading interaction dataset...
+Rows: 134888
+Columns: ['COSMIC_ID', 'DRUG_ID', 'DRUG_NAME', 'LN_IC50', 'EXPRESSION_VECTOR', 'METHYLATION_VECTOR', 'MUTATION_VECTOR', 'CNV_VECTOR']
+Interaction dataset loaded successfully.
+
+[2] Loading encoded embeddings...
+Embeddings loaded.
+
+Mutation embeddings: 448
+Expression embeddings: 448
+Methylation embeddings: 448
+CNV embeddings: 448
+Drug embeddings: 356
+
+Embedding sizes:
+Mutation: 512
+Expression: 512
+Methylation: 512
+CNV: 64
+Drug: 256
+
+[3] Constructing feature matrix...
+Processed 20000 rows...
+Processed 40000 rows...
+Processed 60000 rows...
+Processed 80000 rows...
+Processed 100000 rows...
+Processed 120000 rows...
+
+Finished constructing vectors.
+Missing COSMIC_ID rows skipped: 0
+Missing DRUG_ID rows skipped: 0
+
+[4] Creating final dataframe...
+Feature matrix shape: (134888, 1856)
+
+[5] Creating column names...
+Final dataframe shape: (134888, 1859)
+
+[6] Running validation checks...
+Duplicate rows: 0
+Sample row preview:
+
+   COSMIC_ID  DRUG_ID  cell_feat_0  cell_feat_1  ...  drug_feat_253  drug_feat_254  drug_feat_255   LN_IC50
+0     687448        1    -0.226795     0.293943  ...      -1.013422       2.708624      -1.660057  2.966007
+1     687568        1    -0.200987     0.240168  ...      -1.013422       2.708624      -1.660057  3.603243
+2     687590        1    -0.276120     0.316977  ...      -1.013422       2.708624      -1.660057  3.875674
+3     687799        1    -0.176915     0.209872  ...      -1.013422       2.708624      -1.660057 -3.130315
+4     687800        1    -0.267314     0.352235  ...      -1.013422       2.708624      -1.660057  3.661843
+
+[5 rows x 1859 columns]
+
+[7] Saving dataset...
+Dataset saved successfully.
+
+=====================================================
+ FINAL DATASET SUMMARY
+=====================================================
+
+Rows: 134888
+Columns: 1859
+
+Feature breakdown:
+Cell features: 1600
+Drug features: 256
+
+Total features: 1856
+
+Approx dataset size in memory: 958.11 MB
+
+Total execution time: 18.64 seconds
+
+=====================================================
+ DATASET BUILD COMPLETE
+=====================================================
