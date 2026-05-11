@@ -1,0 +1,286 @@
+% IEEE-style research paper for the DCS (Drug-Cell-State) project.
+% Compile with: pdflatex DCS_Report.tex
+%
+% Requires the IEEEtran class (available in TeX Live / MikTeX by default).
+% Figures are referenced from ../plots/ relative to this .tex file.
+
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{url}
+\usepackage{hyperref}
+\usepackage{caption}
+
+\graphicspath{{../plots/}{./plots/}}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{Drug-Cell-State (DCS): Modeling Cancer Cell States\\
+with Multi-Omics for Drug Response Prediction}
+
+\author{
+\IEEEauthorblockN{Debdip Mukherjee}
+\IEEEauthorblockA{Department of CSE\\
+Indian Institute of Information\\Technology, Nagpur, India\\
+BT23CSA036}
+\and
+\IEEEauthorblockN{Bhargav Bidkar}
+\IEEEauthorblockA{Department of CSE\\
+Indian Institute of Information\\Technology, Nagpur, India\\
+BT23CSA044}
+\and
+\IEEEauthorblockN{Ayush Ajgaonkar}
+\IEEEauthorblockA{Department of CSE\\
+Indian Institute of Information\\Technology, Nagpur, India\\
+BT23CSA053}
+\and
+\IEEEauthorblockN{Aditi Arya}
+\IEEEauthorblockA{Department of CSE\\
+Indian Institute of Information\\Technology, Nagpur, India\\
+BT23CSA059}
+}
+
+\maketitle
+
+\begin{abstract}
+Cancer therapeutic response varies dramatically across patient tumours and laboratory cell lines, driven by molecular heterogeneity that no single omics layer can fully describe. We present \emph{Drug-Cell-State} (DCS), a multi-omics deep-learning framework that predicts the natural-log half-maximal inhibitory concentration, $\ln(\text{IC}_{50})$, of anti-cancer compounds by jointly encoding the internal molecular state of cancer cells with the chemical structure of drugs. Using six pharmacogenomic datasets from the Genomics of Drug Sensitivity in Cancer (GDSC) database, we curate $134{,}888$ drug--cell-line interactions spanning $448$ cell lines and $356$ drugs. Each cell line is represented through four omics modalities --- gene expression, DNA methylation, somatic mutations restricted to $763$ COSMIC driver genes, and copy-number variation --- while drugs are encoded as $1024$-bit Morgan fingerprints obtained from SMILES strings retrieved through the ChEMBL API. Five modality-specific deep autoencoders compress the raw high-dimensional biological signals (up to $17{,}737$ dimensions) into compact latent codes that, concatenated with the drug embedding, yield a $1{,}856$-dimensional input vector per sample. Two transformer-based predictors are then trained: a Self-Attention ensemble that treats every modality token equivalently, and a Cross-Attention ensemble in which the drug embedding queries the omics context to expose conditional drug--cell-line interactions. The Cross-Attention ensemble achieves $R^2 = 0.6287$ and $\text{RMSE} = 1.6017$ on the held-out test split, improving over the Self-Attention baseline ($R^2 = 0.5036$, $\text{RMSE} = 1.8519$) by approximately $12.5$ absolute percentage points of explained variance.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Drug response prediction, IC50, multi-omics integration, cancer cell lines, autoencoder, self-attention, cross-attention, transformer, GDSC.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Despite decades of targeted-therapy research, cancer remains a leading cause of mortality worldwide, and choosing an effective drug for a given tumour is still largely empirical. A central reason is molecular heterogeneity: two tumours that look histologically identical may carry very different mutational, transcriptional and epigenetic landscapes, and these molecular states modulate drug sensitivity in non-trivial ways. Experimentally screening every possible drug--cell-line combination is prohibitively expensive and slow, which has motivated a large body of work on computational drug-response prediction \cite{ref_mtegdrp,ref_paso,ref_hetgnn,ref_momlin}.
+
+The half-maximal inhibitory concentration $\text{IC}_{50}$ is the standard quantitative readout used to describe how strongly a drug inhibits a cell line's growth. Raw $\text{IC}_{50}$ values span several orders of magnitude (typically $10^{-9}$ to $10^{-3}$ M) and are highly right-skewed, which makes them numerically awkward for machine-learning models. The natural logarithm transform, $\ln(\text{IC}_{50})$, maps the response onto an approximately Gaussian scale and is therefore the de facto target for regression-based drug-response models.
+
+Modern pharmacogenomic resources such as the Genomics of Drug Sensitivity in Cancer (GDSC) project \cite{ref_iorio,ref_yang} now provide tens of thousands of drug--cell-line measurements annotated with rich multi-omics profiles for the cell lines. The challenge is no longer data scarcity but rather how to integrate very high-dimensional, heterogeneous biological signals --- gene expression with roughly $17{,}000$ transcripts, DNA methylation with tens of thousands of CpG-based features, somatic mutations across the cancer driver landscape, and copy-number variation --- together with the chemical structure of candidate drugs.
+
+In this work we introduce \emph{Drug-Cell-State} (DCS), a framework that models the internal molecular state of a cancer cell line through four omics modalities, fuses this state with a learned chemical fingerprint of the drug, and predicts $\ln(\text{IC}_{50})$ using attention-based regressors. Our contributions are three-fold:
+\begin{enumerate}
+    \item We curate and align a large GDSC-derived dataset of $134{,}888$ drug--cell-line interactions.
+    \item We design five modality-specific autoencoders that compress raw high-dimensional omics and chemical features into compact, biologically meaningful embeddings.
+    \item We demonstrate that a Cross-Attention ensemble, in which the drug query attends over the omics context, substantially outperforms a modality-symmetric Self-Attention baseline.
+\end{enumerate}
+
+\section{Related Work}
+Computational prediction of cancer drug response has evolved rapidly from classical machine-learning baselines to multimodal deep-learning systems. Early work demonstrated that combining gene-expression profiles with chemical descriptors using regularised regression, random forests or gradient-boosting trees could explain a non-trivial fraction of variance in $\text{IC}_{50}$ values. With the emergence of deep autoencoders, the field shifted toward learned latent representations of cell lines and drugs, which proved more robust to high feature-to-sample ratios than principal-component analysis or hand-engineered features.
+
+More recent contributions have moved beyond single omics views. MOMLIN \cite{ref_momlin} proposed a multi-modal, multi-omics machine-learning framework that integrates several molecular layers to improve biomarker discovery and drug-response prediction. PASO \cite{ref_paso} uses multi-scale convolutional encoders combined with transformer layers to fuse omics features with drug representations, while MTEGDRP \cite{ref_mtegdrp} couples molecular self-attention transformers with equivariant graph neural networks to model drug structure jointly with omics signals. Heterogeneous graph neural networks have also been applied to this problem \cite{ref_hetgnn}, using bipartite drug--cell-line graphs enriched with omics attributes to propagate sensitivity information through learned message passing.
+
+A consistent finding across this literature is that \emph{interaction modelling matters}: simply concatenating omics features with a chemical fingerprint and feeding the result into a multilayer perceptron typically underperforms architectures that explicitly model how a drug interrogates the cellular state. This observation directly motivates the cross-attention design adopted in DCS, in which the drug embedding is used as the query and the omics tokens supply the keys and values, allowing the model to learn which biological features matter for which compound.
+
+\begin{table}[h]
+\centering
+\caption{Summary of representative prior work.}
+\label{tab:related}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{p{1.4cm} p{1.7cm} p{0.8cm} p{3.0cm}}
+\toprule
+\textbf{Paper} & \textbf{Venue} & \textbf{Year} & \textbf{Summary} \\
+\midrule
+MTEGDRP \cite{ref_mtegdrp} & J. Med. Chem. & 2026 & Self-attention transformer + equivariant GNN for drug--omics. \\
+PASO \cite{ref_paso} & PLoS Comput. Biol. & 2025 & Multi-scale CNN + transformer encoder fusion. \\
+Het. GNN \cite{ref_hetgnn} & Neural Networks & 2026 & Heterogeneous graph NN over drug--cell-line edges. \\
+MOMLIN \cite{ref_momlin} & Brief. Bioinform. & 2024 & Multi-modal, multi-omics ML for response \& biomarkers. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Materials and Methods}
+The DCS pipeline is organised in three stages: (i) curation and alignment of multi-omics and drug data from GDSC; (ii) modality-specific autoencoding to compress each raw representation into a compact embedding; and (iii) attention-based regression over the concatenated embeddings to predict $\ln(\text{IC}_{50})$.
+
+\subsection{Datasets}
+We assemble our training corpus from six pharmacogenomic resources released as part of the GDSC project. Each resource provides a complementary view of the cancer cell lines or of the drug response itself, and together they make it possible to align a unique COSMIC cell-line identifier with a rich multi-omics profile and a measured $\ln(\text{IC}_{50})$ for each drug it was tested against.
+
+\begin{table}[h]
+\centering
+\caption{GDSC pharmacogenomic datasets used in the DCS pipeline.}
+\label{tab:datasets}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{l l}
+\toprule
+\textbf{Dataset} & \textbf{Description} \\
+\midrule
+EXP  & RMA-normalised gene-expression profiles. \\
+SEQ  & Sequence variants describing gene mutations. \\
+CNV  & Copy-number alteration data. \\
+METH & DNA methylation beta values. \\
+ANN  & Annotated list of cancer cell lines. \\
+DR   & Drug-response measurements ($\ln(\text{IC}_{50})$). \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+After harmonising on the \texttt{COSMIC\_ID} and \texttt{DRUG\_ID} keys we obtain $134{,}888$ drug--cell-line interaction records covering $448$ unique cell lines and $356$ unique drugs. The marginal distributions of drugs tested per cell line and of cell lines tested per drug are non-uniform but cover most of the joint space densely (Fig.~\ref{fig:coverage}).
+
+\subsection{Cell-Line Molecular Representation}
+Each cancer cell line is described through four molecular modalities (Table~\ref{tab:omics}). Because the raw GDSC mutation matrix contains roughly $19{,}000$ genes, many of which are not directly implicated in tumourigenesis, we restrict the mutation channel to the $763$ cancer driver genes catalogued in COSMIC Cancer Gene Census v103 \cite{ref_cosmic}. This biologically motivated filter both reduces the input dimension and concentrates the signal on variants for which a causal cancer association has been experimentally validated.
+
+\begin{table}[h]
+\centering
+\caption{Cell-line omics modalities and raw feature counts.}
+\label{tab:omics}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{l l r}
+\toprule
+\textbf{Omics Layer} & \textbf{Description} & \textbf{Raw Dim.} \\
+\midrule
+Mutation               & Binary mutations in cancer genes        & $19{,}100 \to 763$ \\
+Gene Expression        & Transcriptomic activity (RMA)            & $\approx 17{,}700$ \\
+DNA Methylation        & Epigenetic methylation $\beta$-values   & $\approx 16{,}000$ \\
+Copy Number Variation  & Gene-level copy-number changes           & $126$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Drug Molecular Representation}
+GDSC distributes drug identifiers and human-readable names but not chemical structures. We therefore query the ChEMBL REST API \cite{ref_chembl} with each drug name to retrieve the corresponding canonical SMILES string. SMILES strings are then converted into $1024$-bit Morgan circular fingerprints (radius~$2$) using RDKit \cite{ref_rdkit}. Morgan fingerprints \cite{ref_morgan} capture local atomic neighbourhoods and have been shown to encode chemically meaningful similarity, providing a fixed-length, model-agnostic representation of every drug in the screen.
+
+\subsection{Target Variable: $\ln(\text{IC}_{50})$}
+The half-maximal inhibitory concentration $\text{IC}_{50}$ represents the drug concentration at which $50\%$ of cancer-cell activity is inhibited. Because $\text{IC}_{50}$ ranges across several orders of magnitude, its raw distribution is strongly right-skewed, which destabilises gradient-based training. We therefore use the natural log transform $\ln(\text{IC}_{50})$ as the regression target throughout DCS. Empirically this transform produces an approximately Gaussian distribution centred near zero (Fig.~\ref{fig:lnic50}).
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.95\columnwidth]{01_ln_ic50_distribution.png}
+\caption{Distribution of the regression target $\ln(\text{IC}_{50})$ across all $134{,}888$ drug--cell-line interactions.}
+\label{fig:lnic50}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.95\columnwidth]{02_drug_cellline_coverage.png}
+\caption{Coverage of the screen: number of drugs tested per cell line (left) and number of cell lines tested per drug (right).}
+\label{fig:coverage}
+\end{figure}
+
+\subsection{Modality-Specific Autoencoders}
+To reduce dimensionality while preserving biologically relevant variance, we train one deep autoencoder per modality. Each autoencoder learns to reconstruct its input from a low-dimensional latent code, and the encoder half is then frozen and reused to embed every cell line or drug into a fixed-length vector. Architectures and final reconstruction losses are summarised in Table~\ref{tab:enc}.
+
+\textit{CNV Encoder.} A single linear layer maps the $126$-dimensional CNV vector into a $64$-dimensional latent code; the model is trained for $25$ epochs with MSE loss and converges to a final reconstruction loss of $0.002469$.
+
+\textit{Drug Encoder.} A stacked encoder reduces the $1024$-bit Morgan fingerprint through $1024 \to 512 \to 256$ with ReLU activations; the decoder uses a sigmoid output and the model is trained with BCE for $30$ epochs to a loss of $0.71600$.
+
+\textit{Gene-Expression Encoder.} A deep stacked encoder maps $17{,}737 \to 4{,}096 \to 1{,}024 \to 512$ with ReLU activations; trained for $12$ epochs under MSE loss, reaching a loss of $0.596212$.
+
+\textit{Methylation Encoder.} Same architecture as the expression encoder but with $16{,}584$ inputs; trained for $15$ epochs under MSE loss, reaching $0.009860$.
+
+\textit{Mutation Encoder.} The encoder maps $763 \to 512 \to 256 \to 512$ with ReLU activations and a sigmoid output; trained with BCE for $20$ epochs to a loss of $0.109833$.
+
+\begin{table}[h]
+\centering
+\caption{Summary of the five modality-specific autoencoders.}
+\label{tab:enc}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{l r r c r r}
+\toprule
+\textbf{Encoder} & \textbf{Input} & \textbf{Enc.} & \textbf{Loss} & \textbf{Ep.} & \textbf{Final} \\
+\midrule
+CNV         & $126$    & $64$  & MSE & $25$ & $0.002469$ \\
+Drug        & $1{,}024$ & $256$ & BCE & $30$ & $0.71600$ \\
+Gene Expr.  & $17{,}737$ & $512$ & MSE & $12$ & $0.596212$ \\
+Methylation & $16{,}584$ & $512$ & MSE & $15$ & $0.009860$ \\
+Mutation    & $763$    & $512$ & BCE & $20$ & $0.109833$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.95\columnwidth]{04_cellline_embedding_pca.png}
+\caption{PCA projection of the $1{,}600$-dimensional concatenated cell-line embedding (mutation + expression + methylation + CNV) coloured by mean $\ln(\text{IC}_{50})$.}
+\label{fig:cellpca}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.95\columnwidth]{05_drug_embedding_pca.png}
+\caption{PCA projection of the $256$-dimensional drug embedding learned by the drug autoencoder.}
+\label{fig:drugpca}
+\end{figure}
+
+\subsection{Final Integrated Dataset}
+After all five encoders are trained, each cell line is represented by the concatenation of its four omics embeddings ($512 + 512 + 512 + 64 = 1{,}600$ dimensions) and each drug by its $256$-dimensional embedding, giving an input vector of $1{,}856$ dimensions per interaction. Joining the encoded embeddings with the original interaction table yields a final supervised dataset of $134{,}888$ rows and $1{,}859$ columns (the $1{,}856$ features plus \texttt{COSMIC\_ID}, \texttt{DRUG\_ID} and the $\ln(\text{IC}_{50})$ target), with a memory footprint of approximately $958$~MB.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.95\columnwidth]{10_dataset_summary.png}
+\caption{Composition of the final $1{,}856$-dimensional feature vector across the five modalities.}
+\label{fig:dsum}
+\end{figure}
+
+\subsection{Attention-Based Prediction Models}
+Both ln(IC50) predictors share the same preprocessing: \texttt{COSMIC\_ID} and \texttt{DRUG\_ID} columns are removed, each modality is independently standardised with a $z$-score, and the dataset is partitioned $80/20$ into training and test splits. Each modality is projected into a common $256$-dimensional token space; feature-level dropout of $0.1$ and a random modality-dropout that masks individual modality tokens during training are applied to improve robustness. A learnable \texttt{[CLS]} token is prepended to the token sequence to aggregate the global state. The regression head is $\text{Linear}(256 \to 128) \to \text{ReLU} \to \text{Dropout}(0.2) \to \text{Linear}(128 \to 1)$ and is trained with the Huber loss ($\delta = 1$). To reduce variance, three models are trained with different random seeds ($42, 123, 999$) and their predictions are averaged at test time.
+
+\subsubsection{Self-Attention Model}
+All five modality tokens, including the drug token, are treated equivalently and passed through a transformer encoder with model dimension $256$, eight attention heads, feed-forward dimension $512$ and two encoder layers \cite{ref_vaswani}. The model learns general pairwise relationships between modalities but does not single out the drug as a privileged query.
+
+\subsubsection{Cross-Attention Model}
+The four omics tokens first pass through a self-attention encoder to produce a context-aware omics representation. The drug embedding is then used as the query in a multi-head cross-attention layer whose keys and values are derived from the encoded omics tokens:
+\begin{equation}
+\text{Attn}(Q,K,V) = \text{softmax}\!\left(\frac{Q K^\top}{\sqrt{d_k}}\right) V,
+\end{equation}
+with $Q$ derived from the drug embedding and $K,V$ from the omics tokens. Intuitively the network is asked the question: \emph{given this drug, which biological features of this cell line matter?} The cross-attended representation is finally pooled into the \texttt{[CLS]} token and decoded by the same regression head.
+
+\section{Results}
+We evaluate both ensembles on the $20\%$ held-out test split using two complementary metrics: the root mean squared error (RMSE) of the predicted $\ln(\text{IC}_{50})$, and the coefficient of determination $R^2$, which quantifies the fraction of variance in $\ln(\text{IC}_{50})$ explained by the model. The averaged predictions across the three random seeds give the final ensemble metrics reported in Table~\ref{tab:results}.
+
+\begin{table}[h]
+\centering
+\caption{Held-out ensemble performance of the two DCS predictors.}
+\label{tab:results}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{l r r}
+\toprule
+\textbf{Metric} & \textbf{Self-Attention} & \textbf{Cross-Attention} \\
+\midrule
+Ensemble $R^2$   & $0.5036$ & $\mathbf{0.6287}$ \\
+Ensemble RMSE    & $1.8519$ & $\mathbf{1.6017}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The Cross-Attention ensemble improves the coefficient of determination from $0.5036$ to $0.6287$, an absolute gain of approximately $12.5$ percentage points, and reduces the RMSE from $1.8519$ to $1.6017$ (a relative reduction of about $13.5\%$). Both improvements are obtained on the same train/test split with the same encoders and the same regression head, so they isolate the effect of explicit drug-conditioned attention on the omics representation.
+
+Qualitatively, the per-seed training trajectories confirm that the Cross-Attention model converges to a lower validation loss across all three seeds, with the best individual seed reaching $R^2 \approx 0.50$ on validation before ensembling. The Self-Attention model plateaus earlier and shows higher variance across seeds, suggesting that without an explicit interaction mechanism the optimiser has more freedom to find sub-optimal modality combinations.
+
+\section{Discussion}
+\subsection{Why Cross-Attention Helps}
+Drug response is fundamentally a relational property: the same gene-expression signature can confer exquisite sensitivity to one drug and complete resistance to another. A modality-symmetric transformer can in principle learn this relation, but it must do so implicitly through pairwise self-attention. The Cross-Attention model, in contrast, hard-codes the inductive bias that the drug is the conditioning variable and the omics tokens supply the context, which is a considerably easier optimisation problem given the available training signal.
+
+\subsection{Limitations}
+The DCS framework, while effective, has several limitations. First, GDSC drug coverage is non-uniform: a handful of drugs are tested on hundreds of cell lines while others are tested on a few dozen, which biases the model toward well-covered compounds. Second, the autoencoders are trained in a fully unsupervised manner and therefore optimise for reconstruction fidelity rather than predictive utility; a supervised or contrastive objective could in principle yield embeddings more aligned with drug-response prediction. Third, our drug representation is a fixed Morgan fingerprint, which captures local structure but ignores three-dimensional conformation, protein targets and known pathway annotations.
+
+\section{Conclusion and Future Work}
+We presented Drug-Cell-State (DCS), a multi-omics deep-learning framework for predicting $\ln(\text{IC}_{50})$ from integrated molecular and chemical representations of cancer cell lines and drugs. By compressing four heterogeneous omics layers and a $1024$-bit chemical fingerprint into compact, modality-specific embeddings and feeding the result into a cross-attention regressor, DCS achieves $R^2 = 0.6287$ and $\text{RMSE} = 1.6017$ on $134{,}888$ GDSC drug--cell-line interactions, clearly outperforming a modality-symmetric self-attention baseline ($R^2 = 0.5036$, $\text{RMSE} = 1.8519$).
+
+Future work will focus on three directions. First, we plan to evaluate gradient-boosted tree models (e.g.~XGBoost) and deep neural networks as alternative regressors on top of the DCS embeddings, which will sharpen the comparison between attention-based and non-attention-based approaches. Second, we intend to explore attention and transformer variants that operate at finer biological granularity (e.g.~gene-level or pathway-level tokens) to expose interpretable drug--pathway interactions. Third, we will perform systematic hyperparameter tuning, $k$-fold cross-validation and stronger regularisation, and we will report Pearson and Spearman correlations alongside RMSE and $R^2$ to facilitate comparison with the broader drug-response-prediction literature.
+
+\begin{thebibliography}{12}
+\bibitem{ref_mtegdrp} ``MTEGDRP: Interpretable Molecular Self-Attention Transformer with Equivariant Graph Neural Networks for Drug Response Prediction,'' \emph{Journal of Medicinal Chemistry}, Feb.~2026.
+\bibitem{ref_paso} ``PASO: A Deep Learning Model Integrating Multi-Scale Convolution and Transformer Encoders,'' \emph{PLoS Computational Biology}, 2025.
+\bibitem{ref_hetgnn} ``Prediction of Cancer Drug Response Based on Heterogeneous Graph Neural Networks and Multi-Omics Data,'' \emph{Neural Networks}, Jan.~2026.
+\bibitem{ref_momlin} ``MOMLIN: Advancing Drug-Response Prediction Using Multi-Modal and Multi-Omics Machine Learning Integration,'' \emph{Briefings in Bioinformatics}, Jun.~2024.
+\bibitem{ref_iorio} F.~Iorio \emph{et al.}, ``A Landscape of Pharmacogenomic Interactions in Cancer,'' \emph{Cell}, vol.~166, no.~3, pp.~740--754, 2016.
+\bibitem{ref_yang} W.~Yang \emph{et al.}, ``Genomics of Drug Sensitivity in Cancer (GDSC): a resource for therapeutic biomarker discovery in cancer cells,'' \emph{Nucleic Acids Research}, vol.~41, no.~D1, pp.~D955--D961, 2013.
+\bibitem{ref_cosmic} J.~G.~Tate \emph{et al.}, ``COSMIC: the Catalogue Of Somatic Mutations In Cancer,'' \emph{Nucleic Acids Research}, vol.~47, no.~D1, pp.~D941--D947, 2019.
+\bibitem{ref_chembl} D.~Mendez \emph{et al.}, ``ChEMBL: towards direct deposition of bioassay data,'' \emph{Nucleic Acids Research}, vol.~47, no.~D1, pp.~D930--D940, 2019.
+\bibitem{ref_rdkit} G.~Landrum, ``RDKit: Open-source Cheminformatics,'' \url{http://www.rdkit.org}.
+\bibitem{ref_vaswani} A.~Vaswani \emph{et al.}, ``Attention Is All You Need,'' in \emph{NeurIPS}, 2017.
+\bibitem{ref_morgan} D.~Rogers and M.~Hahn, ``Extended-Connectivity Fingerprints,'' \emph{J.~Chem.~Inf.~Model.}, vol.~50, no.~5, pp.~742--754, 2010.
+\bibitem{ref_adam} D.~P.~Kingma and J.~Ba, ``Adam: A Method for Stochastic Optimization,'' in \emph{ICLR}, 2015.
+\end{thebibliography}
+
+\end{document}
