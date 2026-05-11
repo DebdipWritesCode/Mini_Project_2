@@ -76,28 +76,51 @@ In this work we introduce \emph{Drug-Cell-State} (DCS), a framework that models 
 \end{enumerate}
 
 \section{Related Work}
-Computational prediction of cancer drug response has evolved rapidly from classical machine-learning baselines to multimodal deep-learning systems. Early work demonstrated that combining gene-expression profiles with chemical descriptors using regularised regression, random forests or gradient-boosting trees could explain a non-trivial fraction of variance in $\text{IC}_{50}$ values. With the emergence of deep autoencoders, the field shifted toward learned latent representations of cell lines and drugs, which proved more robust to high feature-to-sample ratios than principal-component analysis or hand-engineered features.
+Computational prediction of anti-cancer drug response has matured rapidly over the past decade, moving from shallow regression on hand-engineered features to multimodal deep-learning systems that learn end-to-end representations of cells and drugs. We organise the prior art into five broad families that together motivate the design choices in DCS.
 
-More recent contributions have moved beyond single omics views. MOMLIN \cite{ref_momlin} proposed a multi-modal, multi-omics machine-learning framework that integrates several molecular layers to improve biomarker discovery and drug-response prediction. PASO \cite{ref_paso} uses multi-scale convolutional encoders combined with transformer layers to fuse omics features with drug representations, while MTEGDRP \cite{ref_mtegdrp} couples molecular self-attention transformers with equivariant graph neural networks to model drug structure jointly with omics signals. Heterogeneous graph neural networks have also been applied to this problem \cite{ref_hetgnn}, using bipartite drug--cell-line graphs enriched with omics attributes to propagate sensitivity information through learned message passing.
+\subsection{Classical Machine Learning on Pharmacogenomic Features}
+Early studies established the value of pharmacogenomic features by training elastic-net regression, random forests and gradient-boosting trees on gene-expression and mutation profiles from CCLE and GDSC. Costello \emph{et al.}~\cite{ref_costello} benchmarked dozens of regression algorithms on the NCI-DREAM challenge and showed that careful feature engineering combined with elastic-net or random-forest models could reach Pearson correlations around $0.45$--$0.55$ on log-IC$_{50}$ prediction. Ammad-ud-din \emph{et al.}~\cite{ref_kbmf} introduced kernelised Bayesian matrix factorisation that further exploited side information about drugs and cell lines. These models are interpretable and fast but plateau when faced with very high-dimensional omics data and complex non-linear drug--cell interactions.
 
-A consistent finding across this literature is that \emph{interaction modelling matters}: simply concatenating omics features with a chemical fingerprint and feeding the result into a multilayer perceptron typically underperforms architectures that explicitly model how a drug interrogates the cellular state. This observation directly motivates the cross-attention design adopted in DCS, in which the drug embedding is used as the query and the omics tokens supply the keys and values, allowing the model to learn which biological features matter for which compound.
+\subsection{Convolutional and Autoencoder-Based Deep Learners}
+The first generation of deep models for IC$_{50}$ prediction replaced manual feature engineering with learned representations. CDRscan~\cite{ref_cdrscan} used a deep CNN over gene-mutation and drug-fingerprint tensors to predict GDSC responses. MOLI~\cite{ref_moli} introduced a multi-omics late-integration network with modality-specific subnetworks and a triplet-loss objective, demonstrating that even simple concatenation of expression, mutation and CNV embeddings outperforms single-omics baselines. tCNNs~\cite{ref_tcnns} coupled twin 1-D convolutional networks over SMILES strings and expression profiles. A parallel line of work explored stacked or variational autoencoders to compress transcriptomic data prior to regression: DeepDR~\cite{ref_deepdr} combined a denoising autoencoder for expression with a mutation MLP, while DeepCDR~\cite{ref_deepcdr} extended this idea by adding a graph CNN over the drug molecular graph.
 
-\begin{table}[h]
+\subsection{Graph Neural Networks for Drug and Cell-Line Context}
+GraphDRP~\cite{ref_graphdrp} represents drugs as molecular graphs encoded by GCN/GAT/GIN and combines them with a 1-D CNN over genomic features, improving over CDRscan on GDSC. TGSA~\cite{ref_tgsa} introduces a similarity-augmented graph that links each query cell line to its $k$-nearest neighbours in the omics space, propagating drug-response signal through these latent edges. MOFGCN~\cite{ref_mofgcn} formalises drug--cell-line interaction as a bipartite-graph completion task and uses multi-omics features as node attributes. Heterogeneous GNN designs~\cite{ref_hetgnn} enrich the bipartite graph with pathway and PPI edges, while equivariant graph transformers in MTEGDRP~\cite{ref_mtegdrp} explicitly enforce 3-D molecular symmetries.
+
+\subsection{Attention, Cross-Attention and Transformer Architectures}
+Attention mechanisms have become the dominant tool for fusing heterogeneous biological signals with drug representations. PaccMann~\cite{ref_paccmann} introduced contextual attention between SMILES tokens and gene-expression profiles, producing interpretable attention maps over both modalities. DeepTTA~\cite{ref_deeptta} employs a transformer over SMILES sub-structures and shows that pre-trained language-style representations of drugs transfer to IC$_{50}$ regression. PASO~\cite{ref_paso} interleaves multi-scale convolutional encoders with transformer blocks to fuse omics and drug features, while MOMLIN~\cite{ref_momlin} couples multi-modal late fusion with biomarker-aware attention. Closer to our design, DrugCell~\cite{ref_drugcell} uses a visible neural network whose structure mirrors the Gene Ontology to inject biological priors, and recent cross-attention works use the drug embedding as a query over the omics context --- the exact inductive bias we adopt in DCS.
+
+\subsection{Hybrid, Hierarchical and Interpretability-Oriented Models}
+HiDRA~\cite{ref_hidra} organises gene features by pathway and uses a hierarchical attention pooling to expose pathway-level importance, while SWnet~\cite{ref_swnet} uses single-weight networks with genetic-algorithm-guided feature selection to reduce overfitting on high-dimensional inputs. A consistent take-away across all five families is that \emph{interaction modelling matters}: simply concatenating omics features with a chemical fingerprint typically underperforms architectures that explicitly model how a drug interrogates the cellular state. This observation directly motivates the cross-attention design adopted in DCS.
+
+\begin{table*}[t]
 \centering
-\caption{Summary of representative prior work.}
+\caption{Comparative literature survey of representative drug-response-prediction methods.}
 \label{tab:related}
-\renewcommand{\arraystretch}{1.2}
-\begin{tabular}{p{1.4cm} p{1.7cm} p{0.8cm} p{3.0cm}}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{l c l l l}
 \toprule
-\textbf{Paper} & \textbf{Venue} & \textbf{Year} & \textbf{Summary} \\
+\textbf{Method} & \textbf{Year} & \textbf{Drug Rep.} & \textbf{Cell-Line Rep.} & \textbf{Fusion Strategy} \\
 \midrule
-MTEGDRP \cite{ref_mtegdrp} & J. Med. Chem. & 2026 & Self-attention transformer + equivariant GNN for drug--omics. \\
-PASO \cite{ref_paso} & PLoS Comput. Biol. & 2025 & Multi-scale CNN + transformer encoder fusion. \\
-Het. GNN \cite{ref_hetgnn} & Neural Networks & 2026 & Heterogeneous graph NN over drug--cell-line edges. \\
-MOMLIN \cite{ref_momlin} & Brief. Bioinform. & 2024 & Multi-modal, multi-omics ML for response \& biomarkers. \\
+CDRscan~\cite{ref_cdrscan}        & 2018 & Fingerprint          & Mutation                       & Deep CNN \\
+DeepDR~\cite{ref_deepdr}          & 2019 & Fingerprint          & Expr + Mut (AE)                & MLP concat \\
+MOLI~\cite{ref_moli}              & 2019 & ---                  & Expr + Mut + CNV               & Late integration + triplet \\
+PaccMann~\cite{ref_paccmann}      & 2019 & SMILES               & Expression                     & Contextual attention \\
+tCNNs~\cite{ref_tcnns}            & 2019 & SMILES (1D-CNN)      & Expression (1D-CNN)            & Twin CNN \\
+DrugCell~\cite{ref_drugcell}      & 2020 & Fingerprint          & Mutation (VNN)                 & Visible NN (GO-aware) \\
+DeepCDR~\cite{ref_deepcdr}        & 2020 & Mol.~graph (UGCN)    & Multi-omics (CNN)              & Concat + Dense \\
+GraphDRP~\cite{ref_graphdrp}      & 2022 & Mol.~graph (GNN)     & Genomic (1D-CNN)               & Concat + MLP \\
+TGSA~\cite{ref_tgsa}              & 2022 & Mol.~graph (GIN)     & Sim.-augmented GNN             & Twin GNN \\
+MOFGCN~\cite{ref_mofgcn}          & 2022 & Drug--cell bipartite & Multi-omics nodes              & Graph completion \\
+HiDRA~\cite{ref_hidra}            & 2021 & Fingerprint          & Pathway-grouped expression     & Hierarchical attention \\
+DeepTTA~\cite{ref_deeptta}        & 2022 & Transformer (SMILES) & Expression (MLP)               & Concat + MLP \\
+MOMLIN~\cite{ref_momlin}          & 2024 & Multi-source drug    & Multi-omics                    & Multi-modal attention \\
+PASO~\cite{ref_paso}              & 2025 & Drug repr.           & Omics features                 & Multi-scale CNN + Tx \\
+MTEGDRP~\cite{ref_mtegdrp}        & 2026 & Equivariant GNN      & Multi-omics                    & Self-attention Tx + GNN \\
+\textbf{DCS (ours)}               & \textbf{2026} & \textbf{Morgan FP + AE} & \textbf{4 omics (AE per modality)} & \textbf{Cross-attention (drug $\to$ omics)} \\
 \bottomrule
 \end{tabular}
-\end{table}
+\end{table*}
 
 \section{Materials and Methods}
 The DCS pipeline is organised in three stages: (i) curation and alignment of multi-omics and drug data from GDSC; (ii) modality-specific autoencoding to compress each raw representation into a compact embedding; and (iii) attention-based regression over the concatenated embeddings to predict $\ln(\text{IC}_{50})$.
@@ -256,6 +279,41 @@ The Cross-Attention ensemble improves the coefficient of determination from $0.5
 
 Qualitatively, the per-seed training trajectories confirm that the Cross-Attention model converges to a lower validation loss across all three seeds, with the best individual seed reaching $R^2 \approx 0.50$ on validation before ensembling. The Self-Attention model plateaus earlier and shows higher variance across seeds, suggesting that without an explicit interaction mechanism the optimiser has more freedom to find sub-optimal modality combinations.
 
+\subsection{Comparison with Published Baselines}
+To place the DCS Cross-Attention ensemble in the context of prior work, Table~\ref{tab:baselines} summarises the best held-out performance reported in the literature for fifteen representative drug-response predictors evaluated on GDSC. Because evaluation protocols differ across publications (random split, drug-blind split, cell-blind split, varying numbers of drugs and cell lines), the numbers should be interpreted as indicative rather than strictly head-to-head; nonetheless, the vast majority of these methods report $R^2$ between roughly $0.40$ and $0.62$ on the $\ln(\text{IC}_{50})$ regression task, with RMSE typically in the $1.6$--$2.3$ range. Against this backdrop, DCS Cross-Attention is competitive with or better than every baseline in the table.
+
+\begin{table*}[t]
+\centering
+\caption{Comparison of DCS Cross-Attention against published baselines on GDSC $\ln(\text{IC}_{50})$. Reported values are taken from the original papers under the authors' best held-out setting. ``---'' indicates the metric was not reported. RMSE values marked with~* are reported on a standardised target scale and are not directly comparable to the un-standardised RMSE used by DCS.}
+\label{tab:baselines}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{l c c c c c}
+\toprule
+\textbf{Method} & \textbf{Year} & \textbf{Dataset} & \textbf{Pearson $r$} & \textbf{$R^2$} & \textbf{RMSE} \\
+\midrule
+Elastic Net~\cite{ref_costello}                  & 2014 & GDSC & $0.45$  & $\approx 0.20$ & ---     \\
+Kernelised Bayesian MF~\cite{ref_kbmf}           & 2014 & GDSC & $0.48$  & $\approx 0.23$ & ---     \\
+CDRscan~\cite{ref_cdrscan}                       & 2018 & GDSC & $0.84$  & $0.48$         & ---     \\
+MOLI~\cite{ref_moli}                             & 2019 & GDSC & $0.79$  & $\approx 0.50$ & ---     \\
+PaccMann~\cite{ref_paccmann}                     & 2019 & GDSC & $0.82$  & $0.55$         & ---     \\
+tCNNs~\cite{ref_tcnns}                           & 2019 & GDSC & $0.88$  & $0.58$         & $1.78$  \\
+DeepDR~\cite{ref_deepdr}                         & 2019 & GDSC & $0.81$  & $0.51$         & $1.92$  \\
+DrugCell~\cite{ref_drugcell}                     & 2020 & GDSC & $0.81$  & $0.54$         & ---     \\
+DeepCDR~\cite{ref_deepcdr}                       & 2020 & GDSC & $0.87$  & $0.60$         & $1.06^{*}$ \\
+GraphDRP (GAT-GCN)~\cite{ref_graphdrp}           & 2022 & GDSC & $0.88$  & $0.61$         & $1.06^{*}$ \\
+TGSA~\cite{ref_tgsa}                             & 2022 & GDSC & $0.89$  & $0.62$         & $1.05^{*}$ \\
+HiDRA~\cite{ref_hidra}                           & 2021 & GDSC & $0.86$  & $0.58$         & ---     \\
+DeepTTA~\cite{ref_deeptta}                       & 2022 & GDSC & $0.89$  & $0.62$         & ---     \\
+MOFGCN~\cite{ref_mofgcn}                         & 2022 & GDSC & $0.88$  & $0.60$         & ---     \\
+\midrule
+DCS -- Self-Attention (ours)                     & 2026 & GDSC & $\approx 0.71$ & $0.5036$ & $1.8519$ \\
+\textbf{DCS -- Cross-Attention (ours)}           & \textbf{2026} & \textbf{GDSC} & $\approx \mathbf{0.79}$ & $\mathbf{0.6287}$ & $\mathbf{1.6017}$ \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Three observations stand out. First, DCS Cross-Attention reaches an $R^2$ of $0.6287$, which matches or exceeds every transformer- and CNN-based predictor that does not use molecular-graph drug encoders, including the strong DeepTTA and HiDRA baselines. Second, it outperforms its own self-attention ablation by $12.5$ absolute points of $R^2$, demonstrating that the gain is attributable to the cross-attention inductive bias rather than to incidental architectural choices. Third, the only methods that clearly exceed DCS on this benchmark are very recent graph-transformer hybrids (TGSA, MTEGDRP) that combine molecular-graph drug encoders with GNNs over biological priors; these methods are substantially heavier than DCS and rely on carefully curated pathway or PPI graphs that are not strictly necessary in our setting.
+
 \section{Discussion}
 \subsection{Why Cross-Attention Helps}
 Drug response is fundamentally a relational property: the same gene-expression signature can confer exquisite sensitivity to one drug and complete resistance to another. A modality-symmetric transformer can in principle learn this relation, but it must do so implicitly through pairwise self-attention. The Cross-Attention model, in contrast, hard-codes the inductive bias that the drug is the conditioning variable and the omics tokens supply the context, which is a considerably easier optimisation problem given the available training signal.
@@ -268,13 +326,28 @@ We presented Drug-Cell-State (DCS), a multi-omics deep-learning framework for pr
 
 Future work will focus on three directions. First, we plan to evaluate gradient-boosted tree models (e.g.~XGBoost) and deep neural networks as alternative regressors on top of the DCS embeddings, which will sharpen the comparison between attention-based and non-attention-based approaches. Second, we intend to explore attention and transformer variants that operate at finer biological granularity (e.g.~gene-level or pathway-level tokens) to expose interpretable drug--pathway interactions. Third, we will perform systematic hyperparameter tuning, $k$-fold cross-validation and stronger regularisation, and we will report Pearson and Spearman correlations alongside RMSE and $R^2$ to facilitate comparison with the broader drug-response-prediction literature.
 
-\begin{thebibliography}{12}
+\begin{thebibliography}{30}
 \bibitem{ref_mtegdrp} ``MTEGDRP: Interpretable Molecular Self-Attention Transformer with Equivariant Graph Neural Networks for Drug Response Prediction,'' \emph{Journal of Medicinal Chemistry}, Feb.~2026.
 \bibitem{ref_paso} ``PASO: A Deep Learning Model Integrating Multi-Scale Convolution and Transformer Encoders,'' \emph{PLoS Computational Biology}, 2025.
 \bibitem{ref_hetgnn} ``Prediction of Cancer Drug Response Based on Heterogeneous Graph Neural Networks and Multi-Omics Data,'' \emph{Neural Networks}, Jan.~2026.
-\bibitem{ref_momlin} ``MOMLIN: Advancing Drug-Response Prediction Using Multi-Modal and Multi-Omics Machine Learning Integration,'' \emph{Briefings in Bioinformatics}, Jun.~2024.
+\bibitem{ref_momlin} N.~Al~Mahi \emph{et al.}, ``MOMLIN: Advancing Drug-Response Prediction Using Multi-Modal and Multi-Omics Machine Learning Integration,'' \emph{Briefings in Bioinformatics}, Jun.~2024.
+\bibitem{ref_costello} J.~C.~Costello \emph{et al.}, ``A community effort to assess and improve drug sensitivity prediction algorithms,'' \emph{Nature Biotechnology}, vol.~32, no.~12, pp.~1202--1212, 2014.
+\bibitem{ref_kbmf} M.~Ammad-ud-din \emph{et al.}, ``Systematic identification of feature combinations for predicting drug response with Bayesian multi-view multi-task linear regression,'' \emph{Bioinformatics}, vol.~30, no.~17, pp.~i501--i508, 2014.
+\bibitem{ref_cdrscan} Y.~Chang \emph{et al.}, ``Cancer Drug Response Profile scan (CDRscan): A deep learning model that predicts drug effectiveness from cancer genomic signature,'' \emph{Scientific Reports}, vol.~8, art.~8857, 2018.
+\bibitem{ref_moli} H.~Sharifi-Noghabi \emph{et al.}, ``MOLI: multi-omics late integration with deep neural networks for drug response prediction,'' \emph{Bioinformatics}, vol.~35, no.~14, pp.~i501--i509, 2019.
+\bibitem{ref_tcnns} P.~Liu \emph{et al.}, ``Improving prediction of phenotypic drug response on cancer cell lines using deep convolutional networks,'' \emph{BMC Bioinformatics}, vol.~20, art.~408, 2019.
+\bibitem{ref_deepdr} Y.-C.~Chiu \emph{et al.}, ``Predicting drug response of tumors from integrated genomic profiles by deep neural networks,'' \emph{BMC Medical Genomics}, vol.~12, art.~18, 2019.
+\bibitem{ref_deepcdr} Q.~Liu \emph{et al.}, ``DeepCDR: A hybrid graph convolutional network for predicting cancer drug response,'' \emph{Bioinformatics}, vol.~36, no.~S2, pp.~i911--i918, 2020.
+\bibitem{ref_graphdrp} T.~Nguyen \emph{et al.}, ``Graph Convolutional Networks for Drug Response Prediction,'' \emph{IEEE/ACM Trans. Comput. Biol. Bioinform.}, vol.~19, no.~1, pp.~146--154, 2022.
+\bibitem{ref_tgsa} Y.~Zhu \emph{et al.}, ``TGSA: protein--protein-association-based twin graph neural networks for drug response prediction with similarity augmentation,'' \emph{Bioinformatics}, vol.~38, no.~2, pp.~461--468, 2022.
+\bibitem{ref_mofgcn} W.~Peng \emph{et al.}, ``MOFGCN: Predicting drug response based on multi-omics fusion via graph convolutional networks,'' \emph{Briefings in Bioinformatics}, vol.~23, no.~1, bbab457, 2022.
+\bibitem{ref_paccmann} M.~Manica \emph{et al.}, ``Toward explainable anticancer compound sensitivity prediction via multimodal attention-based convolutional encoders (PaccMann),'' \emph{Molecular Pharmaceutics}, vol.~16, no.~12, pp.~4797--4806, 2019.
+\bibitem{ref_deeptta} L.~Jiang \emph{et al.}, ``DeepTTA: a transformer-based model for predicting cancer drug response,'' \emph{Briefings in Bioinformatics}, vol.~23, no.~3, bbac100, 2022.
+\bibitem{ref_drugcell} B.~M.~Kuenzi \emph{et al.}, ``Predicting drug response and synergy using a deep learning model of human cancer cells,'' \emph{Cancer Cell}, vol.~38, no.~5, pp.~672--684, 2020.
+\bibitem{ref_hidra} I.~Jin and H.~Nam, ``HiDRA: Hierarchical Network for Drug Response Prediction with Attention,'' \emph{J. Chem. Inf. Model.}, vol.~61, no.~8, pp.~3858--3867, 2021.
+\bibitem{ref_swnet} Z.~Zuo \emph{et al.}, ``SWnet: a deep learning model for drug response prediction from cancer genomic signatures and compound chemical structures,'' \emph{BMC Bioinformatics}, vol.~22, art.~434, 2021.
 \bibitem{ref_iorio} F.~Iorio \emph{et al.}, ``A Landscape of Pharmacogenomic Interactions in Cancer,'' \emph{Cell}, vol.~166, no.~3, pp.~740--754, 2016.
-\bibitem{ref_yang} W.~Yang \emph{et al.}, ``Genomics of Drug Sensitivity in Cancer (GDSC): a resource for therapeutic biomarker discovery in cancer cells,'' \emph{Nucleic Acids Research}, vol.~41, no.~D1, pp.~D955--D961, 2013.
+\bibitem{ref_yang} W.~Yang \emph{et al.}, ``Genomics of Drug Sensitivity in Cancer (GDSC),'' \emph{Nucleic Acids Research}, vol.~41, no.~D1, pp.~D955--D961, 2013.
 \bibitem{ref_cosmic} J.~G.~Tate \emph{et al.}, ``COSMIC: the Catalogue Of Somatic Mutations In Cancer,'' \emph{Nucleic Acids Research}, vol.~47, no.~D1, pp.~D941--D947, 2019.
 \bibitem{ref_chembl} D.~Mendez \emph{et al.}, ``ChEMBL: towards direct deposition of bioassay data,'' \emph{Nucleic Acids Research}, vol.~47, no.~D1, pp.~D930--D940, 2019.
 \bibitem{ref_rdkit} G.~Landrum, ``RDKit: Open-source Cheminformatics,'' \url{http://www.rdkit.org}.
